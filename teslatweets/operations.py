@@ -4,6 +4,7 @@ import csv
 from datetime import datetime
 import subprocess
 from teslatweets.userdata import UserAccount
+from xdk.posts.models import CreateRequest
 import logging
 
 """
@@ -266,7 +267,8 @@ def tweet(message="Opps... No message to broadcast for now! Have a good day!"):
                         "coordinates": [location[0], location[1]]
                     }
                 }
-                response = UserAccount.twitter.post("https://api.twitter.com/2/tweets", json=payload)
+                # Unable to send coordinates for now...
+                response = UserAccount.twitter.posts.create(CreateRequest(text=message))
                 #TWITTER.update_status(status= f"{message} | {UserAccount.twitter_extras_hashtags}", lat=location[0], long=location[1])
                 if response.status_code == 201:
                     write_log('log', f"Tweet (With Location): {message}")
@@ -286,7 +288,7 @@ def tweet(message="Opps... No message to broadcast for now! Have a good day!"):
                 payload = {
                     "text": message
                 }
-                response = UserAccount.twitter.post("https://api.twitter.com/2/tweets", json=payload)
+                response = UserAccount.twitter.posts.create(CreateRequest(text=message))
                 #TWITTER.update_status(status= f"{message} | {UserAccount.twitter_extras_hashtags}")
                 if response.status_code == 201:
                     write_log('log', f"Tweet (No Location): {message}")

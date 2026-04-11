@@ -6,6 +6,9 @@ import os.path
 import json
 import logging
 
+from xdk import Client
+from xdk.oauth1_auth import OAuth1
+
 home_dir = os.getenv('HOME')
 dir_teslatweet_userdata = f"{home_dir}/.teslatweet-data"
 
@@ -139,12 +142,15 @@ class UserAccount:
         """
         if self._twitter is None:
             try:
-                self._twitter = OAuth1Session(
-                    client_key=TWITTER_APP_KEY,
-                    client_secret=TWITTER_APP_SECRET,
-                    resource_owner_key=TWITTER_OAUTH_TOKEN,
-                    resource_owner_secret=TWITTER_OAUTH_TOKEN_SECRET,
+                oauth1 = OAuth1(
+                    api_key=TWITTER_APP_KEY,
+                    api_secret=TWITTER_APP_SECRET,
+                    access_token=TWITTER_OAUTH_TOKEN,
+                    access_token_secret=TWITTER_OAUTH_TOKEN_SECRET,
+                    callback="http://localhost"
                 )
+
+                self._twitter = Client(auth=oauth1)
             except Exception as e:
                 logging.error(f"Unable to setup Twitter account [{e}]")
                 sys.exit()

@@ -267,14 +267,15 @@ def tweet(message="Opps... No message to broadcast for now! Have a good day!"):
                         "coordinates": [location[0], location[1]]
                     }
                 }
-                # Unable to send coordinates for now...
-                response = UserAccount.twitter.posts.create(CreateRequest(text=message))
-                #TWITTER.update_status(status= f"{message} | {UserAccount.twitter_extras_hashtags}", lat=location[0], long=location[1])
-                if response.status_code == 201:
+
+                try:
+                    # Unable to send coordinates for now...
+                    # TWITTER.update_status(status= f"{message} | {UserAccount.twitter_extras_hashtags}", lat=location[0], long=location[1])
+                    UserAccount.twitter.posts.create(CreateRequest(text=message))
                     write_log('log', f"Tweet (With Location): {message}")
                     return True
-                else:
-                    raise Exception(f"Tweet Error (Loc): {response.status_code} {response.text}")
+                except Exception as e:
+                    raise Exception(f"Tweet Error (Loc): {e}")
             except Exception as e:
                 if 'duplicate' in str(e):
                     write_log('error', f"Twitter posting. Tries ({x}). Error: Duplicate Tweet")
@@ -285,16 +286,9 @@ def tweet(message="Opps... No message to broadcast for now! Have a good day!"):
     else:
         for x in range(1, 4):
             try:
-                payload = {
-                    "text": message
-                }
-                response = UserAccount.twitter.posts.create(CreateRequest(text=message))
-                #TWITTER.update_status(status= f"{message} | {UserAccount.twitter_extras_hashtags}")
-                if response.status_code == 201:
-                    write_log('log', f"Tweet (No Location): {message}")
-                    return True
-                else:
-                    raise Exception(f"Tweet Error: {response.status_code} {response.text}")
+                UserAccount.twitter.posts.create(CreateRequest(text=message))
+                write_log('log', f"Tweet (With Location): {message}")
+                return True
             except Exception as e:
                 if 'duplicate' in str(e):
                     write_log('error', f"Twitter posting. Tries ({x}). Error: Duplicate Tweet")
@@ -302,6 +296,7 @@ def tweet(message="Opps... No message to broadcast for now! Have a good day!"):
                 else:
                     write_log('error', f"Twitter posting. Tries ({x}). Error: {e}")
                     return False
+        return False
 
 
 def read_log(lookup=None):

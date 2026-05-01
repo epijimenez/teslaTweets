@@ -2,7 +2,7 @@ from setuptools import setup
 
 setup(
     name='teslatweets',
-    version='2.0',
+    version='2.0.1',
     py_modules=['teslatweets'],
     python_requires=">=3.9",
     install_requires=["TeslaPy", "xdk", "googlemaps", "DateTime", "requests_oauthlib", "requests"],

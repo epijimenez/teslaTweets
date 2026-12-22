@@ -47,6 +47,8 @@ Note that the Fleet API is billed per request; the script wakes the car and fetc
 
 
 ## Installation
+Requires Python 3.11 or newer (the default on Raspberry Pi OS Bookworm).
+
 0. Clone the repository
 1. From the root folder of the cloned repository, use pip to install
     'pip3 install . --break-system-packages --user'

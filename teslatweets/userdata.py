@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-import googlemaps
+from geopy.geocoders import Nominatim
 from xdk import Client
 from xdk.oauth1_auth import OAuth1
 
@@ -20,6 +20,8 @@ TWITTER_LEGACY_KEYS = {
     "TWITTER_OAUTH_TOKEN": "TWITTER_ACCESS_TOKEN",
     "TWITTER_OAUTH_TOKEN_SECRET": "TWITTER_ACCESS_TOKEN_SECRET",
 }
+
+GEOCODER_USER_AGENT = "tesla-tweets"
 
 TESLA_REQUIRED_KEYS = ("TESLA_CLIENT_ID", "TESLA_REGION", "TESLA_REFRESH_TOKEN", "TESLA_USER_CAR")
 
@@ -94,19 +96,6 @@ def _setup_tesla():
     sys.exit("Tesla data not confirmed. Run again to retry setup.")
 
 
-def _setup_google():
-    for _ in range(3):
-        print("\nGathering Google data...")
-        key = input("Google API Key (optional, press Enter to skip): ").strip()
-        if len(key) < 10:
-            return {"GOOGLE_API_KEY": "GOOGLE_API_KEY"}
-        print("\nVerify Google data:")
-        print(f"GOOGLE_API_KEY: \t{key}")
-        if _yes("Google data correct? (y/n): "):
-            return {"GOOGLE_API_KEY": key}
-    return {"GOOGLE_API_KEY": "GOOGLE_API_KEY"}
-
-
 # checking if the user data file is available
 if os.path.isfile(dir_teslatweet_userdata):
     with open(dir_teslatweet_userdata, 'r') as openfile:
@@ -118,6 +107,11 @@ if os.path.isfile(dir_teslatweet_userdata):
                 json_object.setdefault(new, json_object.pop(old))
         _save_userdata(json_object)
         logging.warning(f"Renamed X keys in {dir_teslatweet_userdata} to match the developer portal.")
+
+    # Google Geocoding was replaced by OpenStreetMap (no key needed); drop the stale key
+    if "GOOGLE_API_KEY" in json_object:
+        json_object.pop("GOOGLE_API_KEY")
+        _save_userdata(json_object)
 
     if json_object.get("TWITTER_CONSUMER_KEY") in ("TWITTER_CONSUMER_KEY", "TWITTER_APP_KEY"):
         raise Exception(f"User data has default values. Please update {dir_teslatweet_userdata}")
@@ -140,7 +134,6 @@ else:
     logging.warning(f"Need to configure user data in {dir_teslatweet_userdata}")
     print("> Get X (Twitter) data from: https://developer.x.com")
     print("> Get Tesla data from: https://developer.tesla.com (Fleet API app)")
-    print("> Get Google data from (optional): https://console.cloud.google.com")
 
     if not _yes("\nRun first time boot setup now? (y/n): "):
         sys.exit()
@@ -149,7 +142,6 @@ else:
     json_object = {}
     json_object.update(_setup_twitter())
     json_object.update(_setup_tesla())
-    json_object.update(_setup_google())
     _save_userdata(json_object)
     print(f"\nUser data file created at {dir_teslatweet_userdata}. Please run again.")
     sys.exit()
@@ -161,7 +153,6 @@ TWITTER_ACCESS_TOKEN_SECRET = json_object["TWITTER_ACCESS_TOKEN_SECRET"]
 TWITTER_HASHTAGS = json_object["TWITTER_HASHTAGS"]
 TWITTER_PERSONAL = json_object["TWITTER_PERSONAL"]
 TESLA_USER_CAR = json_object["TESLA_USER_CAR"]
-GOOGLE_API_KEY = json_object.get("GOOGLE_API_KEY", "GOOGLE_API_KEY")
 
 
 def _persist_tesla_tokens(refresh_token, access_token, expires_at):
@@ -176,7 +167,7 @@ class UserAccount:
     def __init__(self):
         self._twitter = None
         self._tesla = None
-        self._google = None
+        self._geocoder = None
         self._twitter_extras_hashtags = None
         self._twitter_extras_ping_account = None
 
@@ -242,19 +233,12 @@ class UserAccount:
         return self._tesla
 
     @property
-    def google(self):
+    def geocoder(self):
         """
-        Set up your Google account (https://console.cloud.google.com)
+        OpenStreetMap Nominatim reverse geocoder (no API key). Usage policy: max 1 request/second and an
+        identifying user agent - https://operations.osmfoundation.org/policies/nominatim/
         :return:
         """
-        if self._google is None:
-            if GOOGLE_API_KEY == "GOOGLE_API_KEY":
-                logging.error(f"No Google Account provided in {dir_teslatweet_userdata}")
-                return None
-            try:
-                self._google = googlemaps.Client(key=GOOGLE_API_KEY)
-            except Exception as e:
-                logging.error(f"Unable to setup Google account [{e}]")
-                self._google = None
-
-        return self._google
+        if self._geocoder is None:
+            self._geocoder = Nominatim(user_agent=GEOCODER_USER_AGENT, timeout=10)
+        return self._geocoder

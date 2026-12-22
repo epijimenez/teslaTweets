@@ -5,6 +5,7 @@ from datetime import datetime
 from teslatweets.userdata import UserAccount
 from teslatweets.fleet import FleetError
 from xdk.posts.models import CreateRequest
+from geopy.exc import GeopyError
 import logging
 
 """
@@ -250,20 +251,25 @@ def road_trip():
     except (FleetError, KeyError, TypeError) as e:
         write_log('error', f"Unable to get location. Error: {e}")
         return False
-    if UserAccount.google is None:
+    try:
+        # zoom=10 asks for city-level detail; language keeps names in English
+        location = UserAccount.geocoder.reverse((g_latitude, g_longitude), zoom=10, language="en",
+                                                addressdetails=True)
+    except GeopyError as e:
+        write_log('error', f"Unable to reverse geocode location. Error: {e}")
         return False
-    reverse_geocode_result = UserAccount.google.reverse_geocode((g_latitude, g_longitude))
-    if not reverse_geocode_result:
+    if location is None:
         return False
 
-    # Look components up by type; their position in the list varies by address
-    components = reverse_geocode_result[0]['address_components']
-
-    def component(kind):
-        return next((c['short_name'] for c in components if kind in c['types']), None)
-
-    geo_city = component('locality') or component('postal_town') or component('administrative_area_level_2')
-    geo_state = component('administrative_area_level_1')
+    address = location.raw.get('address', {})
+    geo_city = next((address[k] for k in ('city', 'town', 'village', 'hamlet', 'municipality', 'county')
+                     if address.get(k)), None)
+    # ISO3166-2-lvl4 looks like "US-CA"; use the short code when present, else the full state name
+    iso_state = address.get('ISO3166-2-lvl4', '')
+    geo_state = iso_state.split('-', 1)[1] if '-' in iso_state else address.get('state')
+    if not geo_city or not geo_state:
+        write_log('error', f"Incomplete address for location: {address}")
+        return False
 
     if tweet(f"We on a road trip! I'm around {geo_city}, {geo_state}. Still on the road..."):
         return True
@@ -271,8 +277,8 @@ def road_trip():
 
 
 def tweet(message="Opps... No message to broadcast for now! Have a good day!"):
-    # TODO: Bring back location. X API v2 only accepts a geo place_id (not raw coordinates);
-    # For more info: https://stackoverflow.com/questions/75817366/how-to-post-a-tweet-with-geo-data-using-twitter-api-v2-0
+    # No geo tagging: X API v2 only accepts a geo place_id (not coordinates) and offers no way to look one
+    # up from lat/long, so location is written into the tweet text instead (see road_trip()).
     for x in range(1, 4):
         try:
             UserAccount.twitter.posts.create(CreateRequest(text=message))

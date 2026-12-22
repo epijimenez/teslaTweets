@@ -10,7 +10,7 @@ The script will check your Tesla's Odometer, Charging state, and Maintenance sch
 It uses the following APIs:
 - [Tesla Fleet API](https://developer.tesla.com/docs/fleet-api) (via a small built-in client, `teslatweets/fleet.py`)
 - [X API v2](https://docs.x.com/x-api) via the official [X Python SDK (xdk)](https://pypi.org/project/xdk/)
-- [Google Geocoding API](https://developers.google.com/maps/documentation/geocoding) (optional, for road trip tweets)
+- [OpenStreetMap Nominatim](https://nominatim.org) via [geopy](https://pypi.org/project/geopy/) for road trip tweets (no API key needed)
 
 
 ## Tesla Fleet API setup (one time)
@@ -43,7 +43,7 @@ Note that the Fleet API is billed per request; the script wakes the car and fetc
     ```
 4. The first run of `teslatweets` will open a Tesla login link, then ask you to paste the redirected URL. Tokens are saved to `~/.teslatweet-data` and refreshed automatically.
 
-**Upgrading from 2.x:** the old Tesla refresh token from the Owner API won't work with the Fleet API. On first run, the script detects this and walks you through the Tesla part of setup again. Your X and Google settings are kept.
+**Upgrading from 2.x:** the old Tesla refresh token from the Owner API won't work with the Fleet API. On first run, the script detects this and walks you through the Tesla part of setup again. Your X settings are kept, and the no-longer-used `GOOGLE_API_KEY` is removed from the file automatically.
 
 
 ## Installation
@@ -66,6 +66,8 @@ Thanks to the original libraries this project was built on:
 - teslaJSON - [gglockner](https://github.com/gglockner/teslajson/commits?author=gglockner)
 - Twython - [michaelhelmick](https://github.com/ryanmcgrath/twython/commits?author=michaelhelmick)
 - TeslaPy - [tdorssers](https://github.com/tdorssers/TeslaPy)
+
+Location data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 ## Disclaimer
 This software is provided as-is.  This software is not supported by or endorsed by Tesla Motors nor by X Corp. The author makes no guarantee to release an updated version to fix any incompatibilities.

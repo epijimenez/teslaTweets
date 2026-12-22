@@ -277,8 +277,8 @@ def road_trip():
 
 
 def tweet(message="Opps... No message to broadcast for now! Have a good day!"):
-    # TODO: Bring back location. X API v2 only accepts a geo place_id (not raw coordinates);
-    # For more info: https://stackoverflow.com/questions/75817366/how-to-post-a-tweet-with-geo-data-using-twitter-api-v2-0
+    # No geo tagging: X API v2 only accepts a geo place_id (not coordinates) and offers no way to look one
+    # up from lat/long, so location is written into the tweet text instead (see road_trip()).
     for x in range(1, 4):
         try:
             UserAccount.twitter.posts.create(CreateRequest(text=message))

@@ -2,8 +2,8 @@ import os
 import time
 import csv
 from datetime import datetime
-import subprocess
 from teslatweets.userdata import UserAccount
+from teslatweets.fleet import FleetError
 from xdk.posts.models import CreateRequest
 import logging
 
@@ -16,18 +16,35 @@ LOG_FILE = LOG_PATH + '/TeslaLog.csv'
 YEAR_DAY = 0  # time.localtime().tm_yday
 UserAccount = UserAccount()
 
+# Fleet API bills per request, so vehicle data is fetched once per run and shared by every check.
+_VEHICLE_DATA = None
+
 
 def wakeup_car():
-    try:
-        UserAccount.tesla.sync_wake_up()
-        if UserAccount.tesla.get_vehicle_data()["in_service"]:
-            write_log('log', "Vehicle in service.")
-            return False
-        return True
-    except Exception as e:
-        write_log('error',
-                  f"Unable to contact {UserAccount.tesla}. Error: {e}")
+    """Wake the car once and cache its vehicle data for this run."""
+    global _VEHICLE_DATA
+    if UserAccount.tesla is None:
+        write_log('error', "Unable to contact Tesla car (see earlier error).")
         return False
+    client, vehicle_tag = UserAccount.tesla
+    try:
+        if not client.wake_up(vehicle_tag):
+            write_log('error', f"Unable to wake {vehicle_tag}.")
+            return False
+        _VEHICLE_DATA = client.vehicle_data(vehicle_tag)
+    except (FleetError, OSError) as e:
+        write_log('error', f"Unable to contact {vehicle_tag}. Error: {e}")
+        return False
+    if _VEHICLE_DATA.get("in_service"):
+        write_log('log', "Vehicle in service.")
+        return False
+    return True
+
+
+def vehicle_data():
+    if _VEHICLE_DATA is None:
+        raise FleetError("No vehicle data for this run")
+    return _VEHICLE_DATA
 
 
 def monitor_odometer():
@@ -39,10 +56,8 @@ def monitor_odometer():
     else:
         MILES_MILESTONE = int(read_log('milestone'))
 
-    wakeup_car()
-
     try:
-        odometer = int(UserAccount.tesla.get_vehicle_data()["vehicle_state"]["odometer"])
+        odometer = int(vehicle_data()["vehicle_state"]["odometer"])
     except Exception as e:
         write_log('error', f"Unable to get odometer reading. Error: {e}")
         return False
@@ -68,12 +83,10 @@ def monitor_charging():
     else:
         prev_charge_state = str(read_log('charge'))
 
-    wakeup_car()
-
     try:
-        current_charge_state = UserAccount.tesla.get_vehicle_data()["charge_state"]["charging_state"]
-        miles = UserAccount.tesla.get_vehicle_data()["charge_state"]["ideal_battery_range"]
-        percentage = UserAccount.tesla.get_vehicle_data()["charge_state"]["usable_battery_level"]
+        current_charge_state = vehicle_data()["charge_state"]["charging_state"]
+        miles = vehicle_data()["charge_state"]["ideal_battery_range"]
+        percentage = vehicle_data()["charge_state"]["usable_battery_level"]
     except Exception as e:
         write_log('error', f"Unable to get charging state reading. Error: {e}")
         return False
@@ -97,16 +110,14 @@ def monitor_charging():
 def monitor_temp():
     global YEAR_DAY
 
-    wakeup_car()
-
     try:
-        outside_temp_c = UserAccount.tesla.get_vehicle_data()["climate_state"]["outside_temp"]
+        outside_temp_c = vehicle_data()["climate_state"]["outside_temp"]
     except Exception as e:
         write_log('error', f"Unable to get temperature reading. Error: {e}")
         return False
 
-    if outside_temp_c:
-        outside_temp_f = (((outside_temp_c * 9) / 5) + 35)
+    if outside_temp_c is not None:
+        outside_temp_f = (((outside_temp_c * 9) / 5) + 32)
 
         write_log('log', f"[X] Checked temperature: {outside_temp_c}C")
 
@@ -120,13 +131,13 @@ def monitor_temp():
                      f"Stay warm."):
                 YEAR_DAY = int(time.strftime("%j"))
                 return True
-        elif (outside_temp_f > 90) and (YEAR_DAY != int(time.strftime("%j"))):
-            if tweet(f"It's getting hot in here... It's currently {int(outside_temp_f)}F / {int(outside_temp_c)}C."):
-                YEAR_DAY = int(time.strftime("%j"))
-                return True
         elif (outside_temp_f > 100) and (YEAR_DAY != int(time.strftime("%j"))):
             if tweet(f"Wow, calm down there sun! It's currently {int(outside_temp_f)}F / {int(outside_temp_c)}C. "
                      f"Drink water."):
+                YEAR_DAY = int(time.strftime("%j"))
+                return True
+        elif (outside_temp_f > 90) and (YEAR_DAY != int(time.strftime("%j"))):
+            if tweet(f"It's getting hot in here... It's currently {int(outside_temp_f)}F / {int(outside_temp_c)}C."):
                 YEAR_DAY = int(time.strftime("%j"))
                 return True
 
@@ -139,10 +150,8 @@ def monitor_maintenance():
     maintenance_schedule = {'tire_rotation': 6250, 'brake_fluid': 20000, 'battery_coolant': 50000,
                             'ac_desiccant': 75000}
 
-    wakeup_car()
-
     try:
-        odometer = int(UserAccount.tesla.get_vehicle_data()["vehicle_state"]["odometer"])
+        odometer = int(vehicle_data()["vehicle_state"]["odometer"])
     except Exception as e:
         write_log('error', f"Unable to get odometer for maintenance. Error: {e}")
         return False
@@ -227,23 +236,34 @@ def monitor_maintenance():
 
 
 def get_location():
-    wakeup_car()
-    latitude = round(UserAccount.tesla.get_vehicle_data()["drive_state"]["latitude"], 4)
-    longitude = round(UserAccount.tesla.get_vehicle_data()["drive_state"]["longitude"], 4)
+    # drive_state only includes coordinates when location_data is requested (see fleet.VEHICLE_DATA_ENDPOINTS)
+    drive_state = vehicle_data()["drive_state"]
+    latitude = round(drive_state["latitude"], 4)
+    longitude = round(drive_state["longitude"], 4)
 
     return latitude, longitude
 
 
 def road_trip():
-    g_latitude, g_longitude = get_location()
+    try:
+        g_latitude, g_longitude = get_location()
+    except (FleetError, KeyError, TypeError) as e:
+        write_log('error', f"Unable to get location. Error: {e}")
+        return False
     if UserAccount.google is None:
         return False
     reverse_geocode_result = UserAccount.google.reverse_geocode((g_latitude, g_longitude))
+    if not reverse_geocode_result:
+        return False
 
-    # [0] To get the first result, [2] To get the city's short name
-    geo_city = reverse_geocode_result[0]['address_components'][2]['short_name']
-    # [0] To get the first result, [4] To get the state's abbreviation
-    geo_state = (reverse_geocode_result[0]['address_components'][4]['short_name'])
+    # Look components up by type; their position in the list varies by address
+    components = reverse_geocode_result[0]['address_components']
+
+    def component(kind):
+        return next((c['short_name'] for c in components if kind in c['types']), None)
+
+    geo_city = component('locality') or component('postal_town') or component('administrative_area_level_2')
+    geo_state = component('administrative_area_level_1')
 
     if tweet(f"We on a road trip! I'm around {geo_city}, {geo_state}. Still on the road..."):
         return True
@@ -251,52 +271,21 @@ def road_trip():
 
 
 def tweet(message="Opps... No message to broadcast for now! Have a good day!"):
-    location = False
-    location = get_location()
-
-    # TODO: Bring back location; For more info: https://stackoverflow.com/questions/75817366/how-to-post-a-tweet-with-geo-data-using-twitter-api-v2-0
-    location = False
-
-    if location:
-        for x in range(1, 4):
-            try:
-                payload = {
-                    "text": message,
-                    "geo": {
-                        "type": "Point",
-                        "coordinates": [location[0], location[1]]
-                    }
-                }
-
-                try:
-                    # Unable to send coordinates for now...
-                    # TWITTER.update_status(status= f"{message} | {UserAccount.twitter_extras_hashtags}", lat=location[0], long=location[1])
-                    UserAccount.twitter.posts.create(CreateRequest(text=message))
-                    write_log('log', f"Tweet (With Location): {message}")
-                    return True
-                except Exception as e:
-                    raise Exception(f"Tweet Error (Loc): {e}")
-            except Exception as e:
-                if 'duplicate' in str(e):
-                    write_log('error', f"Twitter posting. Tries ({x}). Error: Duplicate Tweet")
-                    return False
-                else:
-                    write_log('error', f"Twitter posting. Tries ({x}). Error: {e}")
-                    return False
-    else:
-        for x in range(1, 4):
-            try:
-                UserAccount.twitter.posts.create(CreateRequest(text=message))
-                write_log('log', f"Tweet (With Location): {message}")
-                return True
-            except Exception as e:
-                if 'duplicate' in str(e):
-                    write_log('error', f"Twitter posting. Tries ({x}). Error: Duplicate Tweet")
-                    return False
-                else:
-                    write_log('error', f"Twitter posting. Tries ({x}). Error: {e}")
-                    return False
-        return False
+    # TODO: Bring back location. X API v2 only accepts a geo place_id (not raw coordinates);
+    # For more info: https://stackoverflow.com/questions/75817366/how-to-post-a-tweet-with-geo-data-using-twitter-api-v2-0
+    for x in range(1, 4):
+        try:
+            UserAccount.twitter.posts.create(CreateRequest(text=message))
+            write_log('log', f"Tweet: {message}")
+            return True
+        except Exception as e:
+            if 'duplicate' in str(e).lower():
+                write_log('error', f"Twitter posting. Tries ({x}). Error: Duplicate Tweet")
+                return False
+            write_log('error', f"Twitter posting. Tries ({x}). Error: {e}")
+            if x < 3:
+                time.sleep(5 * x)
+    return False
 
 
 def read_log(lookup=None):
@@ -348,8 +337,11 @@ def write_log(writeup=None, data=None):
 
 
 def teslatweets():
-    if not os.path.exists(LOG_PATH):
-        subprocess.call(['mkdir', f"{os.getenv('HOME')}/logs"])
+    os.makedirs(LOG_PATH, exist_ok=True)
+
+    if not wakeup_car():
+        write_log('log', "Finished! Car unavailable, skipped checks.")
+        return
 
     logTweets = ""
 

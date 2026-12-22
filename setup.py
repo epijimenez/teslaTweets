@@ -2,17 +2,10 @@ from setuptools import setup
 
 setup(
     name='teslatweets',
-    version='2.0.1',
-    py_modules=['teslatweets'],
+    version='3.0.0',
     python_requires=">=3.9",
-    install_requires=["TeslaPy", "xdk", "googlemaps", "DateTime", "requests_oauthlib", "requests"],
-    dependency_links=[
-        "https://pypi.org/project/"
-    ],
+    install_requires=["xdk>=0.9.0", "googlemaps>=4.10.0", "requests>=2.32.0"],
     packages=['teslatweets'],
-    include_package_data=True,
-    package_dir={'teslatweets': 'teslatweets'},
-    package_data={'teslatweets': ['*']},
     entry_points={
         'console_scripts': [
             'teslatweets=teslatweets:main'
